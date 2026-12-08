@@ -18,7 +18,7 @@
 param(
     [string]$Message,
     [string]$Branch,
-    [string[]]$Include,
+    [string]$Include,
     [switch]$DryRun,
     [switch]$Prune
 )
@@ -146,16 +146,26 @@ if ($Prune) {
     }
 }
 
-# -Include 支持通配符，只传指定的文件
+# -Include 支持通配符，只传指定的文件；多个模式用逗号分隔，如 -Include "calc.*,upload.ps1"
+$patterns = @()
 if ($Include) {
+    $patterns = @($Include -split '[,;]' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+}
+if ($patterns.Count -gt 0) {
+    $matchCount = 0
     $changed = @($changed | Where-Object {
         $path = $_.Path
-        @($Include | Where-Object { $path -like $_ }).Count -gt 0
+        $hit = @($patterns | Where-Object { $path -like $_ }).Count -gt 0
+        if ($hit) { $script:matchCount++ }
+        $hit
     })
     $deleted = @($deleted | Where-Object {
         $path = $_
-        @($Include | Where-Object { $path -like $_ }).Count -gt 0
+        @($patterns | Where-Object { $path -like $_ }).Count -gt 0
     })
+    if ($changed.Count -eq 0 -and $deleted.Count -eq 0) {
+        Write-Host "改动里没有匹配 -Include 的文件（模式：$($patterns -join ', ')）" -ForegroundColor Yellow
+    }
 }
 
 if ($changed.Count -eq 0 -and $deleted.Count -eq 0) {
