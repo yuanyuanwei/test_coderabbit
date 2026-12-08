@@ -113,7 +113,20 @@ if (-not $Branch) { $Branch = $repoInfo.default_branch }
 
 Write-Host "仓库 $($remote.Owner)/$($remote.Repo) 分支 $Branch" -ForegroundColor Cyan
 
-$ref = Invoke-GhApi -Path "$repoPath/git/ref/heads/$Branch" -Headers $headers
+$ref = $null
+try {
+    $ref = Invoke-GhApi -Path "$repoPath/git/ref/heads/$Branch" -Headers $headers
+}
+catch {
+    if ($Branch -eq $repoInfo.default_branch) { throw }
+    Write-Host "分支 $Branch 不存在，从 $($repoInfo.default_branch) 新建" -ForegroundColor Yellow
+    $baseRef = Invoke-GhApi -Path "$repoPath/git/ref/heads/$($repoInfo.default_branch)" -Headers $headers
+    Invoke-GhApi -Path "$repoPath/git/refs" -Method Post -Headers $headers -Body @{
+        ref = "refs/heads/$Branch"
+        sha = $baseRef.object.sha
+    } | Out-Null
+    $ref = Invoke-GhApi -Path "$repoPath/git/ref/heads/$Branch" -Headers $headers
+}
 $headSha = $ref.object.sha
 $headCommit = Invoke-GhApi -Path "$repoPath/git/commits/$headSha" -Headers $headers
 
@@ -229,5 +242,8 @@ Invoke-GhApi -Path "$repoPath/git/refs/heads/$Branch" -Method Patch -Headers $he
 Write-Host "`n已提交：$Message" -ForegroundColor Green
 Write-Host "提交:  https://github.com/$($remote.Owner)/$($remote.Repo)/commit/$($newCommit.sha)"
 Write-Host "对比:  https://github.com/$($remote.Owner)/$($remote.Repo)/compare/$headSha...$($newCommit.sha)"
+if ($Branch -ne $repoInfo.default_branch) {
+    Write-Host "开 PR: https://github.com/$($remote.Owner)/$($remote.Repo)/compare/$($repoInfo.default_branch)...$Branch?expand=1" -ForegroundColor Cyan
+}
 Write-Host "`n注意：本地分支指针没有动（github.com 直连不通，没法 fetch）。" -ForegroundColor DarkGray
 Write-Host "下次能连上时执行 git pull 即可同步，内容已经一致。" -ForegroundColor DarkGray
